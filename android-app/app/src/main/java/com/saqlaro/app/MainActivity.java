@@ -3,6 +3,8 @@ package com.saqlaro.app;
 import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -29,6 +31,7 @@ public class MainActivity extends Activity {
 
     EditText linkInput;
     TextView status, platform, preview;
+    ImageView previewImage;
     Button checkButton, downloadButton;
     LinearLayout formatsBox;
 
@@ -150,6 +153,15 @@ public class MainActivity extends Activity {
         );
         preview.setPadding(0, 12, 0, 0);
         previewCard.addView(preview);
+
+        previewImage = new ImageView(this);
+        previewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        previewImage.setVisibility(View.GONE);
+        LinearLayout.LayoutParams imageParams =
+            new LinearLayout.LayoutParams(-1, 180);
+        imageParams.topMargin = 14;
+        previewCard.addView(previewImage, imageParams);
+
         root.addView(previewCard);
 
         space(root, 15);
@@ -340,6 +352,10 @@ public class MainActivity extends Activity {
 
                         status.setText(message);
 
+                        if ("YouTube".equalsIgnoreCase(detectedPlatform)) {
+                            loadYouTubePreview(link);
+                        }
+
                     } else {
                         platform.setText("Aniqlanmadi");
                         preview.setText(
@@ -366,4 +382,123 @@ public class MainActivity extends Activity {
             }
         }).start();
     }
+
+    private void loadYouTubePreview(String link) {
+        preview.setText("YouTube ma'lumotlari olinmoqda...");
+        previewImage.setVisibility(View.GONE);
+
+        new Thread(() -> {
+            HttpURLConnection apiConnection = null;
+            HttpURLConnection imageConnection = null;
+
+            try {
+                URL apiUrl = new URL(
+                    "https://saqlaro.onrender.com/api/preview"
+                );
+
+                apiConnection = (HttpURLConnection)
+                    apiUrl.openConnection();
+
+                apiConnection.setRequestMethod("POST");
+                apiConnection.setConnectTimeout(20000);
+                apiConnection.setReadTimeout(20000);
+                apiConnection.setDoOutput(true);
+                apiConnection.setRequestProperty(
+                    "Content-Type", "application/json; charset=UTF-8"
+                );
+
+                JSONObject request = new JSONObject();
+                request.put("url", link);
+
+                try (OutputStream output =
+                    apiConnection.getOutputStream()) {
+                    output.write(request.toString().getBytes("UTF-8"));
+                }
+
+                int code = apiConnection.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    throw new Exception("Preview server xatosi: " + code);
+                }
+
+                StringBuilder result = new StringBuilder();
+
+                try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(
+                        apiConnection.getInputStream(), "UTF-8"
+                    ))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        result.append(line);
+                    }
+                }
+
+                JSONObject response = new JSONObject(result.toString());
+
+                if (!response.optBoolean("success", false)) {
+                    throw new Exception("Preview ma'lumoti olinmadi.");
+                }
+
+                JSONObject media = response.getJSONObject("media");
+                String title = media.optString("title", "YouTube video");
+
+                String author = media.isNull("author")
+                    ? "" : media.optString("author", "");
+
+                String thumbnail = media.optString("thumbnail", "");
+
+                Bitmap bitmap = null;
+
+                if (!thumbnail.isEmpty()) {
+                    imageConnection = (HttpURLConnection)
+                        new URL(thumbnail).openConnection();
+
+                    imageConnection.setConnectTimeout(15000);
+                    imageConnection.setReadTimeout(15000);
+
+                    try (InputStream input =
+                        imageConnection.getInputStream()) {
+                        bitmap = BitmapFactory.decodeStream(input);
+                    }
+                }
+
+                final String finalTitle = title;
+                final String finalAuthor = author;
+                final Bitmap finalBitmap = bitmap;
+
+                runOnUiThread(() -> {
+                    String details = finalTitle;
+
+                    if (!finalAuthor.isEmpty()) {
+                        details += "\nMuallif: " + finalAuthor;
+                    }
+
+                    preview.setText(details);
+
+                    if (finalBitmap != null) {
+                        previewImage.setImageBitmap(finalBitmap);
+                        previewImage.setVisibility(View.VISIBLE);
+                    }
+
+                    status.setText("YouTube preview tayyor.");
+                });
+
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    preview.setText(
+                        "Video ma'lumotlarini olishda xatolik yuz berdi."
+                    );
+                    status.setText("Preview bilan bog'lanib bo'lmadi.");
+                });
+
+            } finally {
+                if (apiConnection != null) {
+                    apiConnection.disconnect();
+                }
+                if (imageConnection != null) {
+                    imageConnection.disconnect();
+                }
+            }
+        }).start();
+    }
+
 }
