@@ -449,15 +449,28 @@ public class MainActivity extends Activity {
                 Bitmap bitmap = null;
 
                 if (!thumbnail.isEmpty()) {
-                    imageConnection = (HttpURLConnection)
-                        new URL(thumbnail).openConnection();
+                    try {
+                        imageConnection = (HttpURLConnection)
+                            new URL(thumbnail).openConnection();
 
-                    imageConnection.setConnectTimeout(15000);
-                    imageConnection.setReadTimeout(15000);
+                        imageConnection.setConnectTimeout(15000);
+                        imageConnection.setReadTimeout(15000);
 
-                    try (InputStream input =
-                        imageConnection.getInputStream()) {
-                        bitmap = BitmapFactory.decodeStream(input);
+                        int imageCode = imageConnection.getResponseCode();
+
+                        if (imageCode >= 200 && imageCode < 300) {
+                            try (InputStream input =
+                                imageConnection.getInputStream()) {
+                                bitmap = BitmapFactory.decodeStream(input);
+                            }
+                        }
+                    } catch (Exception imageError) {
+                        bitmap = null;
+                    } finally {
+                        if (imageConnection != null) {
+                            imageConnection.disconnect();
+                            imageConnection = null;
+                        }
                     }
                 }
 
@@ -479,7 +492,9 @@ public class MainActivity extends Activity {
                         previewImage.setVisibility(View.VISIBLE);
                     }
 
-                    status.setText("YouTube preview tayyor.");
+                    status.setText(finalBitmap != null
+                        ? "YouTube preview tayyor."
+                        : "Video ma'lumoti tayyor, rasm yuklanmadi.");
                 });
 
             } catch (Exception e) {
